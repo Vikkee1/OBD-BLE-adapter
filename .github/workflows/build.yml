@@ -7,6 +7,16 @@ on:
     branches: [ "main" ]
 
 jobs:
+  HostTests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run host-native unit tests
+        run: make -C test/host test
+
   Build:
 
     runs-on: ubuntu-latest

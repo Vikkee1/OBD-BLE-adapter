@@ -193,6 +193,28 @@ toolchain install.
 
 ---
 
+## Testing
+
+`main/src/obd_diag.c` (request scheduling, ISO-TP reassembly, timeout/retry handling) has a
+host-native unit test suite that needs no ESP-IDF toolchain, no hardware, and no emulator — just a
+plain `gcc`:
+
+```bash
+make -C test/host test
+```
+
+It reaches the real logic without a CAN bus, BLE stack, or clock by swapping obd_diag's three
+hardware touchpoints (the millisecond clock, `can_send()`, and the BLE delivery post) for fakes via
+`obd_diag_set_hooks()` (`main/include/obd_diag.h`) — production code always runs the real,
+ESP-IDF-backed defaults. `test/host/stubs/` stands in for the ESP-IDF/FreeRTOS headers the project's
+own headers reference, so `obd_diag.c` compiles unmodified. Runs in CI on every push alongside the
+firmware build matrix.
+
+Everything else (`ble_stack.c`, `gap.c`, `gatt.c`, `can_tasks.c`) is thin NimBLE/TWAI glue with little
+logic of its own — lower value to unit test than to cover with on-target/integration testing.
+
+---
+
 ## Repository layout
 
 ```
@@ -200,8 +222,10 @@ toolchain install.
 │   ├── main.c              # app_main: init and task creation
 │   ├── include/            # public headers, protocol constants, message types
 │   └── src/                # ble_stack, gap, gatt, ble_tasks, can_tasks, obd_diag, message_bus, ws2812
+├── test/
+│   └── host/               # host-native unit tests for obd_diag.c (plain gcc, no ESP-IDF)
 ├── .devcontainer/          # ESP-IDF + QEMU dev container
-├── .github/workflows/      # build CI (esp-idf-ci-action, matrix over esp32s3/esp32/esp32c3)
+├── .github/workflows/      # CI: host unit tests, build matrix over esp32s3/esp32/esp32c3
 ├── CMakeLists.txt          # project ECU_reader
 ├── sdkconfig.defaults      # common config (NimBLE enabled) - tracked
 └── sdkconfig.defaults.*    # per-target GPIO defaults - tracked; `sdkconfig` itself is generated
@@ -234,7 +258,7 @@ Not in priority order
 - [ ] Bus diagnostic data support
 - [ ] Onboard led utilization for application state
 - [ ] Pairing and/or bonding feature
-- [ ] CI utilization for unit tests etc.   
+- [x] CI utilization for unit tests etc. — host-native tests for `obd_diag.c` run in CI (see Testing); `ble_stack`/`gap`/`gatt`/`can_tasks` are still untested
 
 ## License
 

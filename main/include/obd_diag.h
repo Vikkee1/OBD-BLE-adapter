@@ -148,3 +148,21 @@ esp_err_t obd_request_task_init(void);
 bool      obd_evt_post(const obd_evt_t *e);
 bool      obd_evt_post_from_isr(const obd_evt_t *e, BaseType_t *hpw);
 void      obd_request_task(void *arg);
+
+/* ============================================================
+ * Hardware seams, test-only. The request state machine reaches the
+ * outside world through exactly three calls: the clock, can_send(),
+ * and the BLE delivery post. Production code never touches this -
+ * the defaults (set at static-init time) are the real ESP-IDF-backed
+ * functions, so firmware behaviour is unchanged. Host-side unit tests
+ * override them to run the state machine without a clock, a CAN bus,
+ * or FreeRTOS.
+ * ============================================================ */
+typedef struct {
+    uint32_t  (*now_ms)(void);
+    esp_err_t (*can_send)(uint32_t id, const uint8_t payload[8], const uint8_t len);
+    bool      (*deliver)(const app_msg_t *msg);
+} obd_hooks_t;
+
+/* Pass NULL to restore the real defaults. */
+void obd_diag_set_hooks(const obd_hooks_t *hooks);
