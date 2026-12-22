@@ -34,12 +34,36 @@ static const uint8_t supp_blocks[SUPP_BLOCK_COUNT] = {
 };
 
 /* ============================================================
+ * Hardware seams - see obd_diag_set_hooks() in obd_diag.h. Defaults
+ * are the real ESP-IDF-backed functions, so this is a no-op until a
+ * test overrides it.
+ * ============================================================ */
+static uint32_t real_now_ms(void)
+{
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static obd_hooks_t g_hooks = {
+    .now_ms   = real_now_ms,
+    .can_send = can_send,
+    .deliver  = ble_mailbox_post,
+};
+
+void obd_diag_set_hooks(const obd_hooks_t *hooks)
+{
+    g_hooks = hooks ? *hooks
+                     : (obd_hooks_t){ .now_ms   = real_now_ms,
+                                      .can_send = can_send,
+                                      .deliver  = ble_mailbox_post };
+}
+
+/* ============================================================
  * Time helpers. All arithmetic on uint32_t differences cast to
  * int32_t so the 49-day millisecond rollover is a non-event.
  * ============================================================ */
 static inline uint32_t now_ms(void)
 {
-    return (uint32_t)(esp_timer_get_time() / 1000);
+    return g_hooks.now_ms();
 }
 
 static inline bool reached(uint32_t deadline)
@@ -62,7 +86,7 @@ static void send_flow_control(uint32_t resp_id)
     p[2] = OBD_FC_STMIN;
 
     /* Addressed to the ECU that answered, never to 0x7DF. */
-    if (can_send(OBD_REQ_ID_FUNC, p, 8) != ESP_OK) {
+    if (g_hooks.can_send(OBD_REQ_ID_FUNC, p, 8) != ESP_OK) {
         ESP_LOGW(OBD_TAG, "FC drop, tx_queue full");
     }
 }
@@ -84,7 +108,7 @@ static esp_err_t obd_start_request(obd_ctx_t *c, uint8_t service,
         p[2] = pid;
     }
 
-    if (can_send(OBD_REQ_ID_FUNC, p, 8) != ESP_OK) {
+    if (g_hooks.can_send(OBD_REQ_ID_FUNC, p, 8) != ESP_OK) {
         ESP_LOGE(OBD_TAG, "TX failed, retry next tick");
         return ESP_FAIL;          /* stay REQ_IDLE, poll gap still applies */
     }
@@ -194,7 +218,7 @@ static void obd_deliver(uint32_t id, const uint8_t *data, uint16_t len)
         m.frame.dlc = n;
         memcpy(m.frame.data, &data[off], n);
 
-        if (!ble_mailbox_post(&m)) {
+        if (!g_hooks.deliver(&m)) {
             ESP_LOGW(OBD_TAG, "BLE queue full");
         }
         off += n;
